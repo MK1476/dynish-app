@@ -14,11 +14,13 @@ import type { Database } from '@/types/database';
 type ShopRow = Database['public']['Tables']['shops']['Row'];
 type TransactionRow = Database['public']['Tables']['transactions']['Row'];
 type CustomerRow = Database['public']['Tables']['customers']['Row'];
+type SubscriptionRow = Database['public']['Tables']['subscriptions']['Row'];
 
 interface AdminDashboardClientProps {
   initialShops: ShopRow[];
   transactions: TransactionRow[];
   customers: CustomerRow[];
+  subscriptions?: SubscriptionRow[];
   viewsStats?: Record<string, { todayViews: number; totalViews: number }>;
 }
 
@@ -26,6 +28,7 @@ export const AdminDashboardClient: React.FC<AdminDashboardClientProps> = ({
   initialShops,
   transactions,
   customers,
+  subscriptions = [],
   viewsStats = {},
 }) => {
   const router = useRouter();
@@ -43,10 +46,40 @@ export const AdminDashboardClient: React.FC<AdminDashboardClientProps> = ({
     const exp = new Date(s.expires_at);
     return exp > now && exp <= threeDaysFromNow;
   });
-  const totalPlatformRevenue = transactions.reduce(
-    (sum, t) => sum + (Number(t.bill_amount) || 0),
-    0
-  );
+
+  const todayStart = React.useMemo(() => {
+    const d = new Date();
+    d.setHours(0, 0, 0, 0);
+    return d;
+  }, []);
+
+  // Platform GMV = Total paid subscription amount earned so far
+  const totalPlatformSubscriptionGMV = React.useMemo(() => {
+    return (subscriptions || []).reduce(
+      (sum, s) => sum + (Number(s.amount) || 0),
+      0
+    );
+  }, [subscriptions]);
+
+  const totalBillsToday = React.useMemo(() => {
+    return transactions.filter((t) => new Date(t.created_at) >= todayStart).length;
+  }, [transactions, todayStart]);
+
+  // Compute daily and total bills per individual shop
+  const shopBillsStats = React.useMemo(() => {
+    const stats: Record<string, { todayBills: number; totalBills: number }> = {};
+    for (const t of transactions) {
+      if (!t.shop_id) continue;
+      if (!stats[t.shop_id]) {
+        stats[t.shop_id] = { todayBills: 0, totalBills: 0 };
+      }
+      stats[t.shop_id].totalBills += 1;
+      if (new Date(t.created_at) >= todayStart) {
+        stats[t.shop_id].todayBills += 1;
+      }
+    }
+    return stats;
+  }, [transactions, todayStart]);
 
   const totalViewsToday = Object.values(viewsStats).reduce(
     (acc, s) => acc + (s.todayViews || 0),
@@ -179,10 +212,10 @@ export const AdminDashboardClient: React.FC<AdminDashboardClientProps> = ({
             Total Bills Logged
           </span>
           <div className="font-sans text-3xl font-extrabold text-espresso-950">
-            {transactions.length}
+            {totalBillsToday} <span className="text-xs font-normal text-espresso-400">today</span>
           </div>
           <span className="text-[10px] text-brand-800 font-bold mt-1 block">
-            Sub-5s counter speed
+            {transactions.length} total counter bills
           </span>
         </div>
 
@@ -203,10 +236,10 @@ export const AdminDashboardClient: React.FC<AdminDashboardClientProps> = ({
             Platform GMV
           </span>
           <div className="font-sans text-2xl sm:text-3xl font-extrabold text-espresso-950 truncate">
-            {formatINR(totalPlatformRevenue)}
+            {formatINR(totalPlatformSubscriptionGMV)}
           </div>
-          <span className="text-[10px] text-espresso-400 mt-1 block truncate">
-            Offline counter GMV
+          <span className="text-[10px] text-emerald-700 font-bold mt-1 block truncate">
+            Total Paid Subscriptions Earned
           </span>
         </div>
       </div>
@@ -267,12 +300,18 @@ export const AdminDashboardClient: React.FC<AdminDashboardClientProps> = ({
                       <div className="text-espresso-500 text-[11px] mt-0.5 truncate">
                         Owner: +91 {s.owner_phone} • {s.address}
                       </div>
-                      <div className="flex items-center gap-1.5 mt-1.5">
+                      <div className="flex flex-wrap items-center gap-1.5 mt-1.5">
                         <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-md text-[10px] font-bold bg-amber-50 text-amber-900 border border-amber-200 shadow-2xs">
                           <Eye className="w-3 h-3 text-amber-600 shrink-0" />
                           <span>{viewsStats[s.id]?.todayViews || 0} hits today</span>
                           <span className="text-amber-400">•</span>
                           <span>{viewsStats[s.id]?.totalViews || 0} total</span>
+                        </span>
+                        <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-md text-[10px] font-bold bg-emerald-50 text-emerald-900 border border-emerald-200 shadow-2xs">
+                          <Receipt className="w-3 h-3 text-emerald-600 shrink-0" />
+                          <span>{shopBillsStats[s.id]?.todayBills || 0} bills today</span>
+                          <span className="text-emerald-400">•</span>
+                          <span>{shopBillsStats[s.id]?.totalBills || 0} total</span>
                         </span>
                       </div>
                     </div>

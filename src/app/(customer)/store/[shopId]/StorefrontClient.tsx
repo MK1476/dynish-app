@@ -295,6 +295,13 @@ export const StorefrontClient: React.FC<StorefrontClientProps> = ({
     return map;
   }, [currentCategories]);
 
+  // Only show categories that have at least 1 item available
+  const visibleCategories = useMemo(() => {
+    return currentCategories.filter((cat) => 
+      currentItems.some((i) => i.category_id === cat.id && i.is_available)
+    );
+  }, [currentCategories, currentItems]);
+
   // Global sorted items across the entire catalog (used when priceSort !== 'default')
   const globalSortedItems = useMemo(() => {
     return processItems(currentItems);
@@ -302,11 +309,11 @@ export const StorefrontClient: React.FC<StorefrontClientProps> = ({
 
   // Group items by category (used for default categorized view)
   const categorySections = useMemo(() => {
-    return currentCategories.map((cat) => ({
+    return visibleCategories.map((cat) => ({
       category: cat,
       items: processItems(currentItems.filter((p) => p.category_id === cat.id)),
     })).filter((sec) => sec.items.length > 0);
-  }, [currentCategories, currentItems, priceSort, maxBudget]);
+  }, [visibleCategories, currentItems, priceSort, maxBudget]);
 
   const filteredItems = useMemo(() => {
     if (!searchQuery.trim()) return [];
@@ -648,7 +655,7 @@ export const StorefrontClient: React.FC<StorefrontClientProps> = ({
               <LayoutGrid className="w-4 h-4 text-[#D99706]" />
               <span>Menu</span>
               <span className="bg-white/15 text-white text-[10px] px-1.5 py-0.2 rounded-full font-sans font-bold">
-                {currentCategories.length}
+                {visibleCategories.length}
               </span>
             </>
           )}
@@ -680,13 +687,13 @@ export const StorefrontClient: React.FC<StorefrontClientProps> = ({
             >
               <span className="text-sm tracking-tight pr-3 truncate">All Products</span>
               <span className={`text-xs font-semibold font-sans shrink-0 ${activeCategoryId === 'all' ? 'text-[#D99706]' : 'text-[#A89F91]'}`}>
-                {currentItems.length}
+                {currentItems.filter((i) => i.is_available).length}
               </span>
             </button>
 
-            {/* Each Category */}
-            {currentCategories.map((cat) => {
-              const catItemCount = currentItems.filter((i) => i.category_id === cat.id).length;
+            {/* Each Visible Category with Available Items */}
+            {visibleCategories.map((cat) => {
+              const catItemCount = currentItems.filter((i) => i.category_id === cat.id && i.is_available).length;
               const isActive = activeCategoryId === cat.id;
 
               return (

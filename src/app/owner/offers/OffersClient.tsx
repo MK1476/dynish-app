@@ -23,6 +23,7 @@ export const OffersClient: React.FC<OffersClientProps> = ({
   const [description, setDescription] = useState('');
   const [discountType, setDiscountType] = useState<'percentage' | 'flat'>('percentage');
   const [discountValue, setDiscountValue] = useState('');
+  const [validUntil, setValidUntil] = useState('');
   const [isDefault, setIsDefault] = useState(false);
   const [loading, setLoading] = useState(false);
 
@@ -38,6 +39,7 @@ export const OffersClient: React.FC<OffersClientProps> = ({
       discountType,
       discountValue: valNum,
       isDefault,
+      validUntil: validUntil || undefined,
     });
 
     setLoading(false);
@@ -51,6 +53,7 @@ export const OffersClient: React.FC<OffersClientProps> = ({
       setTitle('');
       setDescription('');
       setDiscountValue('');
+      setValidUntil('');
       setIsDefault(false);
     }
   };
@@ -121,6 +124,11 @@ export const OffersClient: React.FC<OffersClientProps> = ({
               </h3>
               {offer.description && (
                 <p className="text-espresso-600 text-xs leading-relaxed">{offer.description}</p>
+              )}
+              {offer.valid_until && (
+                <div className="mt-2 text-[11px] font-bold text-amber-800 bg-amber-50 border border-amber-200 px-2 py-0.5 rounded-md inline-flex items-center gap-1">
+                  <span>Valid till: {new Date(offer.valid_until).toLocaleDateString('en-IN', { day: 'numeric', month: 'short', year: 'numeric' })}</span>
+                </div>
               )}
             </div>
 
@@ -209,6 +217,22 @@ export const OffersClient: React.FC<OffersClientProps> = ({
                     className="w-full px-3.5 py-2 rounded-xl bg-ivory-50 border border-ivory-300 text-espresso-950 font-bold focus:outline-none focus:border-brand-500"
                   />
                 </div>
+              </div>
+
+              <div>
+                <label className="block font-bold text-espresso-800 uppercase tracking-wider mb-1">
+                  Coupon Expiry Date (Optional)
+                </label>
+                <input
+                  type="date"
+                  value={validUntil}
+                  min={new Date().toISOString().split('T')[0]}
+                  onChange={(e) => setValidUntil(e.target.value)}
+                  className="w-full px-3.5 py-2.5 rounded-xl bg-ivory-50 border border-ivory-300 text-espresso-950 font-medium focus:outline-none focus:border-brand-500"
+                />
+                <span className="text-[10px] text-espresso-400 block mt-1">
+                  Leave blank if this coupon has no expiration date.
+                </span>
               </div>
 
               <label className="flex items-center gap-2 cursor-pointer pt-1">

@@ -45,6 +45,7 @@ export async function createOffer(
     discountType?: 'percentage' | 'flat';
     discountValue?: number;
     isDefault?: boolean;
+    validUntil?: string | null;
   }
 ): Promise<{ success: boolean; offer?: OfferRow; error?: string }> {
   const admin = createAdminClient();
@@ -54,18 +55,29 @@ export async function createOffer(
     await admin.from('offers').update({ is_default: false }).eq('shop_id', shopId);
   }
 
-  const { data, error } = await admin
+  const payload: any = {
+    shop_id: shopId,
+    title: offerData.title.trim(),
+    description: offerData.description?.trim() || null,
+    discount_type: offerData.discountType || 'percentage',
+    discount_value: offerData.discountValue || null,
+    is_default: offerData.isDefault ?? false,
+    valid_until: offerData.validUntil ? new Date(offerData.validUntil).toISOString() : null,
+  };
+
+  let { data, error } = await admin
     .from('offers')
-    .insert({
-      shop_id: shopId,
-      title: offerData.title.trim(),
-      description: offerData.description?.trim() || null,
-      discount_type: offerData.discountType || 'percentage',
-      discount_value: offerData.discountValue || null,
-      is_default: offerData.isDefault ?? false,
-    })
+    .insert(payload)
     .select()
     .single();
+
+  // Defensive fallback if valid_until column not yet migrated in remote Supabase
+  if (error && (error.code === '42703' || error.message.includes('valid_until'))) {
+    delete payload.valid_until;
+    const retry = await admin.from('offers').insert(payload).select().single();
+    data = retry.data;
+    error = retry.error;
+  }
 
   if (error) return { success: false, error: error.message };
 

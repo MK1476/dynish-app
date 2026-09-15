@@ -32,6 +32,7 @@ interface BillingJob {
   billAmount?: number | null;
   appliedOffer?: string;
   nextVisitOffer?: string;
+  claimedOfferId?: string;
   createdAt: number;
   retries: number;
 }
@@ -58,8 +59,10 @@ export const BillingFormClient: React.FC<BillingFormProps> = ({
   const [suggestions, setSuggestions] = useState<CustomerWithOffer[]>([]);
   const [showSuggestions, setShowSuggestions] = useState(false);
   const [appliedOfferText, setAppliedOfferText] = useState<string>('');
+  const [appliedOfferId, setAppliedOfferId] = useState<string | null>(null);
   const [isOfferDismissed, setIsOfferDismissed] = useState(false);
   const [submitting, setSubmitting] = useState(false);
+  const isSubmittingRef = useRef(false);
   const [queueCount, setQueueCount] = useState(0);
 
   // Success / WhatsApp Modal
@@ -185,6 +188,7 @@ export const BillingFormClient: React.FC<BillingFormProps> = ({
             customerName: job.customerName,
             billAmount: job.billAmount,
             appliedOffer: job.appliedOffer,
+            claimedOfferId: job.claimedOfferId,
             nextVisitOffer: job.nextVisitOffer,
           });
 
@@ -334,7 +338,17 @@ export const BillingFormClient: React.FC<BillingFormProps> = ({
       if (cached) {
         setMatchedCustomer(cached);
         if (cached.name) setCustomerName(cached.name);
-        if (cached.lastOfferAwarded) setAppliedOfferText(cached.lastOfferAwarded);
+        const primaryOffer = cached.availableOffers?.[0];
+        if (primaryOffer) {
+          setAppliedOfferText(primaryOffer.title);
+          setAppliedOfferId(primaryOffer.id);
+        } else if (cached.lastOfferAwarded) {
+          setAppliedOfferText(cached.lastOfferAwarded);
+          setAppliedOfferId(null);
+        } else {
+          setAppliedOfferText('');
+          setAppliedOfferId(null);
+        }
         setLoadingCustomer(false);
         return;
       }
@@ -349,10 +363,21 @@ export const BillingFormClient: React.FC<BillingFormProps> = ({
             persistCustomersToStorage();
             setMatchedCustomer(existing);
             if (existing.name) setCustomerName(existing.name);
-            if (existing.lastOfferAwarded) setAppliedOfferText(existing.lastOfferAwarded);
+            const primaryOffer = existing.availableOffers?.[0];
+            if (primaryOffer) {
+              setAppliedOfferText(primaryOffer.title);
+              setAppliedOfferId(primaryOffer.id);
+            } else if (existing.lastOfferAwarded) {
+              setAppliedOfferText(existing.lastOfferAwarded);
+              setAppliedOfferId(null);
+            } else {
+              setAppliedOfferText('');
+              setAppliedOfferId(null);
+            }
           } else {
             setMatchedCustomer(null);
             setAppliedOfferText('');
+            setAppliedOfferId(null);
           }
         }
       }).catch(() => {
@@ -365,6 +390,7 @@ export const BillingFormClient: React.FC<BillingFormProps> = ({
     setLoadingCustomer(false);
     setMatchedCustomer(null);
     setAppliedOfferText('');
+    setAppliedOfferId(null);
 
     if (numeric.length >= 2) {
       const localMatches: CustomerWithOffer[] = [];
@@ -404,13 +430,28 @@ export const BillingFormClient: React.FC<BillingFormProps> = ({
     setCustomerName(cust.name || '');
     setShowSuggestions(false);
     setMatchedCustomer(cust);
-    if (cust.lastOfferAwarded) setAppliedOfferText(cust.lastOfferAwarded);
+    const primaryOffer = cust.availableOffers?.[0];
+    if (primaryOffer) {
+      setAppliedOfferText(primaryOffer.title);
+      setAppliedOfferId(primaryOffer.id);
+    } else if (cust.lastOfferAwarded) {
+      setAppliedOfferText(cust.lastOfferAwarded);
+      setAppliedOfferId(null);
+    } else {
+      setAppliedOfferText('');
+      setAppliedOfferId(null);
+    }
     amountInputRef.current?.focus();
   };
 
-  const handleSubmit = async (e: React.FormEvent) => {
-    e.preventDefault();
+  const handleSubmit = async (e?: React.FormEvent) => {
+    if (e) e.preventDefault();
     if (phoneNumber.length !== 10) return;
+
+    // Concurrency Lock: prevent double-clicks or rapid successive requests
+    if (isSubmittingRef.current || submitting) return;
+    isSubmittingRef.current = true;
+    setSubmitting(true);
 
     const rawAmountVal = billAmount ? parseFloat(billAmount) : null;
     const discountRupees = discountInfo ? discountInfo.discountRupees : 0;
@@ -434,6 +475,12 @@ export const BillingFormClient: React.FC<BillingFormProps> = ({
     const waUrl = generateWhatsAppUrl(phoneNumber, waMessage);
 
     // 2. Optimistic local cache update immediately so next search is instant
+    const remainingOffers = isOfferDismissed 
+      ? (matchedCustomer?.availableOffers || [])
+      : (matchedCustomer?.availableOffers || []).filter(
+          o => o.id !== appliedOfferId && o.title !== appliedOfferText
+        );
+
     const updatedCustomer: CustomerWithOffer = {
       ...(matchedCustomer || {
         id: `cust_${phoneNumber}`,
@@ -448,6 +495,7 @@ export const BillingFormClient: React.FC<BillingFormProps> = ({
       last_bill_amount: finalAmountToRecord,
       total_spent: ((matchedCustomer?.total_spent as number) || 0) + (finalAmountToRecord || 0),
       lastOfferAwarded: selectedOffer || null,
+      availableOffers: remainingOffers,
     } as CustomerWithOffer;
 
     customerCacheRef.current.set(phoneNumber, updatedCustomer);
@@ -483,6 +531,7 @@ export const BillingFormClient: React.FC<BillingFormProps> = ({
       customerName: customerName.trim() || undefined,
       billAmount: finalAmountToRecord,
       appliedOffer: isOfferDismissed ? undefined : (appliedOfferText || undefined),
+      claimedOfferId: isOfferDismissed ? undefined : (appliedOfferId || undefined),
       nextVisitOffer: selectedOffer || undefined,
     };
 
@@ -497,11 +546,19 @@ export const BillingFormClient: React.FC<BillingFormProps> = ({
     currentQueue.push(newJob);
     saveStoredQueue(currentQueue);
 
+    // Release lock after submission completes
+    setTimeout(() => {
+      isSubmittingRef.current = false;
+      setSubmitting(false);
+    }, 600);
+
     // Asynchronously drain pipeline in background
     drainPipeline();
   };
 
   const handleReset = () => {
+    isSubmittingRef.current = false;
+    setSubmitting(false);
     setPhoneNumber('');
     setBillAmount('');
     setCustomerName('');
@@ -509,6 +566,9 @@ export const BillingFormClient: React.FC<BillingFormProps> = ({
     setCompletedDetails(null);
     setShowSuggestions(false);
     setCopied(false);
+    setAppliedOfferText('');
+    setAppliedOfferId(null);
+    setIsOfferDismissed(false);
     setTimeout(() => {
       phoneInputRef.current?.focus();
     }, 100);
@@ -715,11 +775,16 @@ export const BillingFormClient: React.FC<BillingFormProps> = ({
                       onClick={() => {
                         if (appliedOfferText) {
                           setAppliedOfferText('');
+                          setAppliedOfferId(null);
                         } else {
-                          const offerStringToApply = availableReward
+                          const primary = matchedCustomer?.availableOffers?.[0];
+                          const offerStringToApply = primary
+                            ? primary.title
+                            : availableReward
                             ? `₹${availableReward} OFF (10% reward from previous bill ${formatINR(matchedCustomer?.last_bill_amount)})`
                             : (matchedCustomer?.lastOfferAwarded || '');
                           setAppliedOfferText(offerStringToApply);
+                          setAppliedOfferId(primary?.id || null);
                         }
                       }}
                       className={`px-4 py-2 rounded-full text-xs font-bold transition-all shadow-xs ${
@@ -735,6 +800,7 @@ export const BillingFormClient: React.FC<BillingFormProps> = ({
                       onClick={() => {
                         setIsOfferDismissed(true);
                         setAppliedOfferText('');
+                        setAppliedOfferId(null);
                       }}
                       className="text-espresso-400 hover:text-espresso-700 p-1"
                       title="Dismiss offer"
@@ -745,19 +811,20 @@ export const BillingFormClient: React.FC<BillingFormProps> = ({
                 </div>
 
                 {/* MULTI-OFFER SELECTOR PILLS */}
-                {matchedCustomer?.availableOffers && matchedCustomer.availableOffers.length > 1 && (
+                {matchedCustomer?.availableOffers && matchedCustomer.availableOffers.length > 0 && (
                   <div className="mt-3 pt-3 border-t border-amber-200/60">
                     <div className="flex items-center justify-between mb-1.5">
                       <span className="text-[10px] font-bold text-espresso-600 uppercase tracking-wider">
-                        Available Offers ({matchedCustomer.availableOffers.length}) — Tap to switch:
+                        Available Offers ({matchedCustomer.availableOffers.length}) — Tap to select:
                       </span>
-                      <span className="text-[10px] text-amber-700 font-semibold">Latest pre-selected</span>
+                      <span className="text-[10px] text-amber-700 font-semibold">Active & Claimable</span>
                     </div>
                     <div className="flex flex-wrap gap-1.5">
                       <button
                         type="button"
                         onClick={() => {
                           setAppliedOfferText('');
+                          setAppliedOfferId(null);
                         }}
                         className={`px-3 py-1.5 rounded-xl text-xs font-bold transition-all flex items-center gap-1.5 ${
                           !appliedOfferText
@@ -768,13 +835,14 @@ export const BillingFormClient: React.FC<BillingFormProps> = ({
                         <span>🚫 Don't Apply Offer</span>
                       </button>
                       {matchedCustomer.availableOffers.map((off) => {
-                        const isSelected = appliedOfferText === off.title;
+                        const isSelected = appliedOfferText === off.title || appliedOfferId === off.id;
                         return (
                           <button
                             key={off.id}
                             type="button"
                             onClick={() => {
                               setAppliedOfferText(off.title);
+                              setAppliedOfferId(off.id);
                               setIsOfferDismissed(false);
                             }}
                             className={`px-3 py-1.5 rounded-xl text-xs font-bold transition-all flex items-center gap-1.5 ${
@@ -785,7 +853,14 @@ export const BillingFormClient: React.FC<BillingFormProps> = ({
                           >
                             {isSelected ? <Check className="w-3 h-3 stroke-[3]" /> : <Gift className="w-3 h-3 text-[#C27835]" />}
                             <span>{off.title}</span>
-                            {off.isLatest && (
+                            {off.expiresAt && (
+                              <span className={`text-[9px] px-1.5 py-0.5 rounded font-semibold ${
+                                isSelected ? 'bg-black/20 text-white' : 'bg-rose-100 text-rose-800'
+                              }`}>
+                                Till {new Date(off.expiresAt).toLocaleDateString('en-IN', { day: 'numeric', month: 'short' })}
+                              </span>
+                            )}
+                            {off.isLatest && !off.expiresAt && (
                               <span className={`text-[9px] px-1.5 py-0.2 rounded font-semibold ${
                                 isSelected ? 'bg-black/20 text-white' : 'bg-amber-100 text-amber-900'
                               }`}>

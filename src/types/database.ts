@@ -212,6 +212,7 @@ export interface Database {
           discount_type: 'percentage' | 'flat'
           discount_value: number | null
           is_default: boolean
+          valid_until?: string | null
           created_at: string
         }
         Insert: {
@@ -222,6 +223,7 @@ export interface Database {
           discount_type?: 'percentage' | 'flat'
           discount_value?: number | null
           is_default?: boolean
+          valid_until?: string | null
           created_at?: string
         }
         Update: {
@@ -232,6 +234,7 @@ export interface Database {
           discount_type?: 'percentage' | 'flat'
           discount_value?: number | null
           is_default?: boolean
+          valid_until?: string | null
           created_at?: string
         }
       }
@@ -306,6 +309,73 @@ export interface Database {
           starts_at?: string
           expires_at?: string
           created_at?: string
+        }
+      }
+      shop_views: {
+        Row: {
+          id: string
+          shop_id: string
+          view_date: string
+          view_count: number
+          created_at: string
+          updated_at: string
+        }
+        Insert: {
+          id?: string
+          shop_id: string
+          view_date?: string
+          view_count?: number
+          created_at?: string
+          updated_at?: string
+        }
+        Update: {
+          id?: string
+          shop_id?: string
+          view_date?: string
+          view_count?: number
+          created_at?: string
+          updated_at?: string
+        }
+      }
+      customer_offers: {
+        Row: {
+          id: string
+          shop_id: string
+          customer_id: string
+          title: string
+          description: string | null
+          discount_type: 'percentage' | 'flat'
+          discount_value: number | null
+          status: 'active' | 'redeemed' | 'expired'
+          expires_at: string | null
+          created_at: string
+          updated_at: string
+        }
+        Insert: {
+          id?: string
+          shop_id: string
+          customer_id: string
+          title: string
+          description?: string | null
+          discount_type?: 'percentage' | 'flat'
+          discount_value?: number | null
+          status?: 'active' | 'redeemed' | 'expired'
+          expires_at?: string | null
+          created_at?: string
+          updated_at?: string
+        }
+        Update: {
+          id?: string
+          shop_id?: string
+          customer_id?: string
+          title?: string
+          description?: string | null
+          discount_type?: 'percentage' | 'flat'
+          discount_value?: number | null
+          status?: 'active' | 'redeemed' | 'expired'
+          expires_at?: string | null
+          created_at?: string
+          updated_at?: string
         }
       }
     }

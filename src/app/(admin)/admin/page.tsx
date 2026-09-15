@@ -14,10 +14,11 @@ export default async function AdminPage() {
 
   const admin = createAdminClient();
 
-  const [shopsRes, txRes, custRes, viewsStats] = await Promise.all([
+  const [shopsRes, txRes, custRes, subsRes, viewsStats] = await Promise.all([
     admin.from('shops').select('*').order('created_at', { ascending: false }),
     admin.from('transactions').select('*').order('created_at', { ascending: false }),
     admin.from('customers').select('*').order('visit_count', { ascending: false }),
+    admin.from('subscriptions').select('*').eq('status', 'paid').order('created_at', { ascending: false }),
     getAllShopViewsStats(),
   ]);
 
@@ -26,6 +27,7 @@ export default async function AdminPage() {
       initialShops={shopsRes.data || []}
       transactions={txRes.data || []}
       customers={custRes.data || []}
+      subscriptions={subsRes.data || []}
       viewsStats={viewsStats}
     />
   );

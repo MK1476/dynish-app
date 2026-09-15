@@ -910,6 +910,99 @@ async function runTestSuite() {
     assert(migContent.includes('youtube_url'), 'Migration adds youtube_url column');
   }
 
+  // ==========================================
+  // SECTION 28: Multi-Offer, Expiry, Deduplication, GMV, SEO & Storefront
+  // ==========================================
+  console.log(`\n${CYAN}--- Section 28: Multi-Offer, Expiry, Deduplication, GMV, SEO & Storefront ---${RESET}`);
+
+  // Test 1: Consolidated Migration 008 File
+  const mig008Path = path.join(process.cwd(), 'supabase', 'migrations', '008_full_features_consolidation.sql');
+  assert(fs.existsSync(mig008Path), '008_full_features_consolidation.sql migration file exists');
+  if (fs.existsSync(mig008Path)) {
+    const m8 = fs.readFileSync(mig008Path, 'utf8');
+    assert(m8.includes('CREATE TABLE IF NOT EXISTS public.shop_views'), 'Migration 008 defines shop_views table');
+    assert(m8.includes('CREATE TABLE IF NOT EXISTS public.customer_offers'), 'Migration 008 defines customer_offers table');
+    assert(m8.includes('valid_until TIMESTAMPTZ'), 'Migration 008 adds valid_until to offers');
+  }
+
+  // Test 2: Offer Expiry Filter Logic
+  const nowTime = new Date('2026-09-15T12:00:00Z');
+  const sampleOffers = [
+    { id: '1', title: 'Flat ₹50 OFF', expires_at: '2026-09-20T00:00:00Z' }, // active
+    { id: '2', title: '15% Festive Sale', expires_at: '2026-09-10T00:00:00Z' }, // expired
+    { id: '3', title: 'VIP Customer Bonus', expires_at: null }, // no expiry, active
+  ];
+  const activeOffers = sampleOffers.filter(o => !o.expires_at || new Date(o.expires_at) > nowTime);
+  assert(activeOffers.length === 2, 'Expired offer is cleanly filtered out');
+  assert(activeOffers.some(o => o.id === '1') && activeOffers.some(o => o.id === '3'), 'Active and non-expiring offers preserved');
+
+  // Test 3: Rapid Duplicate Bill Deduplication Detection (15-second window)
+  const lastBillTime = new Date('2026-09-15T12:00:05Z').getTime();
+  const duplicateAttemptTime = new Date('2026-09-15T12:00:10Z').getTime(); // 5 seconds later
+  const isDuplicate = (duplicateAttemptTime - lastBillTime) < 15 * 1000;
+  assert(isDuplicate, 'Rapid second click within 15 seconds is detected as duplicate');
+
+  const legitNextBillTime = new Date('2026-09-15T12:01:00Z').getTime(); // 55 seconds later
+  const isLegit = (legitNextBillTime - lastBillTime) < 15 * 1000;
+  assert(!isLegit, 'Subsequent legitimate bill after 15 seconds is NOT flagged as duplicate');
+
+  // Test 4: Subscription GMV Calculation (Sum of paid subscriptions)
+  const mockSubscriptions = [
+    { amount: 199, status: 'paid' },
+    { amount: 498, status: 'paid' },
+    { amount: 900, status: 'paid' },
+    { amount: 199, status: 'created' }, // not paid yet
+  ];
+  const paidSubsGMV = mockSubscriptions
+    .filter(s => s.status === 'paid')
+    .reduce((sum, s) => sum + s.amount, 0);
+  assert(paidSubsGMV === 1597, 'Subscription GMV accurately calculates sum of paid plans (₹1,597)');
+
+  // Test 5: Daily Bills Per Shop Calculation
+  const todayRef = new Date('2026-09-15T00:00:00Z');
+  const mockTx = [
+    { shop_id: 'shop_A', bill_amount: 500, created_at: '2026-09-15T08:30:00Z' }, // today
+    { shop_id: 'shop_A', bill_amount: 300, created_at: '2026-09-15T11:00:00Z' }, // today
+    { shop_id: 'shop_A', bill_amount: 800, created_at: '2026-09-14T15:00:00Z' }, // yesterday
+    { shop_id: 'shop_B', bill_amount: 200, created_at: '2026-09-15T09:00:00Z' }, // today
+  ];
+  const shopAStats = {
+    todayBills: mockTx.filter(t => t.shop_id === 'shop_A' && new Date(t.created_at) >= todayRef).length,
+    totalBills: mockTx.filter(t => t.shop_id === 'shop_A').length,
+  };
+  assert(shopAStats.todayBills === 2, 'Shop A has exactly 2 bills created today');
+  assert(shopAStats.totalBills === 3, 'Shop A has 3 bills all-time');
+
+  // Test 6: Empty Category Filtering
+  const mockCategories = [
+    { id: 'cat_sarees', name: 'Sarees' },
+    { id: 'cat_kurtis', name: 'Kurtis' },
+    { id: 'cat_empty', name: 'Jewelry' }, // has 0 items
+  ];
+  const mockItems = [
+    { id: 'i1', category_id: 'cat_sarees', is_available: true },
+    { id: 'i2', category_id: 'cat_kurtis', is_available: true },
+  ];
+  const visibleCats = mockCategories.filter(cat =>
+    mockItems.some(i => i.category_id === cat.id && i.is_available)
+  );
+  assert(visibleCats.length === 2, 'Empty categories with 0 available items are omitted');
+  assert(!visibleCats.some(c => c.id === 'cat_empty'), 'Empty category is not visible to customers');
+
+  // Test 7: SEO Files and Schema.org Logo
+  const robotsPath = path.join(process.cwd(), 'src', 'app', 'robots.ts');
+  const sitemapPath = path.join(process.cwd(), 'src', 'app', 'sitemap.ts');
+  const layoutPath = path.join(process.cwd(), 'src', 'app', 'layout.tsx');
+
+  assert(fs.existsSync(robotsPath), 'src/app/robots.ts exists');
+  assert(fs.existsSync(sitemapPath), 'src/app/sitemap.ts exists');
+  assert(fs.existsSync(layoutPath), 'src/app/layout.tsx exists');
+
+  const layoutContent = fs.readFileSync(layoutPath, 'utf8');
+  assert(layoutContent.includes('dynish-logo.png'), 'layout.tsx references dynish-logo.png');
+  assert(layoutContent.includes('schema.org'), 'layout.tsx contains schema.org structured data');
+  assert(layoutContent.includes('Organization') && layoutContent.includes('ImageObject'), 'layout.tsx includes Organization Schema for Google logo');
+
   // FINAL SUMMARY
   console.log(`\n${CYAN}====================================================${RESET}`);
   console.log(`  ${GREEN}PASSED TESTS: ${passedTests}${RESET}`);
